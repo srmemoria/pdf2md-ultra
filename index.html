@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#142238">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="PDF2MD">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="manifest" href="manifest.json">
+<title>PDF2MD Ultra</title>
+<style>
+body{font:16px system-ui;background:#f4f6fa;color:#142238;max-width:900px;margin:auto;padding:20px}
+section{background:#fff;border:1px solid #ddd;border-radius:14px;padding:18px;margin:16px 0}
+button,select,input{font:inherit;margin:6px 0;padding:10px;max-width:100%}
+button{background:#142238;color:#fff;border:0;border-radius:8px}
+button.secondary{background:#536174}
+textarea{width:100%;box-sizing:border-box;min-height:340px;font:14px monospace}
+progress{width:100%}
+small{display:block;color:#536174}
+pre{white-space:pre-wrap}
+</style>
+</head>
+<body>
+<h1>PDF2MD Ultra</h1>
+<p>Conversión local de PDF a Markdown. Todo se procesa en este dispositivo: los motores y los idiomas van dentro de la app, sin CDN.</p>
+
+<section>
+<label for="files">PDF (desde Archivos o USB)</label><br>
+<input id="files" type="file" accept="application/pdf,.pdf" multiple>
+<p>
+<label>Modo
+<select id="mode">
+<option value="auto">Adaptativo (nativo + OCR donde falte)</option>
+<option value="native">Solo texto nativo</option>
+<option value="ocr">OCR completo</option>
+</select></label>
+<label>OCR
+<select id="lang">
+<option value="spa+eng">Español + inglés</option>
+<option value="spa">Español</option>
+<option value="eng">Inglés</option>
+</select></label>
+</p>
+<button id="run">Convertir</button>
+<button id="stop" class="secondary">Cancelar</button>
+<progress id="progress" value="0" max="1"></progress>
+<p id="status" role="status">Preparado</p>
+<small>El trabajo se guarda página a página en el dispositivo: si cierras la app, el trabajo queda en «Trabajos guardados» y puedes exportarlo al volver. Mantén la app abierta durante la conversión.</small>
+</section>
+
+<section>
+<h2>Trabajos guardados</h2>
+<select id="jobs" aria-label="Trabajos guardados"></select>
+<button id="loadjob" class="secondary">Ver</button>
+<button id="deljob" class="secondary">Borrar</button>
+<p id="storage"><small>Almacenamiento: sin medir todavía.</small></p>
+</section>
+
+<section>
+<h2>Resultado editable</h2>
+<select id="results" aria-label="Resultados"></select>
+<textarea id="out" spellcheck="false" aria-label="Markdown resultante"></textarea>
+<button id="save">Guardar MD</button>
+<button id="savezip" class="secondary">Guardar MD + informe</button>
+<button id="copy" class="secondary">Copiar</button>
+<pre id="audit"></pre>
+</section>
+
+<script src="vendor/tesseract/tesseract.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
