@@ -1,4 +1,4 @@
-// PDF2MD Ultra v1 — interfaz y orquestación.
+// PDF2MD Ultra v1.0.1 — interfaz y orquestación.
 // El análisis vive en core.mjs (probado aparte). Aquí: PDF.js y
 // Tesseract vendorizados, trabajos persistidos en IndexedDB página a
 // página, OCR por regiones de imagen y exportación con manifiesto.
@@ -118,25 +118,46 @@ async function renderCanvas(page, scaleWanted = 2.5) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.ceil(viewport.width);
   canvas.height = Math.ceil(viewport.height);
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
+  await page.render({ canvas, canvasContext: canvas.getContext('2d'), viewport }).promise;
   return { canvas, viewport };
+}
+
+// Texto de error útil aunque lo lanzado no sea un Error (v1.0.1:
+// en Safari el OCR puede rechazar con objetos sin .message y el
+// informe acababa diciendo solo «undefined»).
+function errText(e) {
+  if (e == null) return 'error desconocido (sin valor)';
+  if (typeof e === 'string') return e;
+  const parts = [];
+  if (e.name) parts.push(e.name);
+  if (e.message) parts.push(e.message);
+  if (!parts.length) { try { parts.push(JSON.stringify(e)); } catch { parts.push(Object.prototype.toString.call(e)); } }
+  return parts.join(': ');
 }
 
 // ---------- Conversión ----------
 async function convertPage(page, n, mode, lang) {
   const viewport = page.getViewport({ scale: 1 });
   const size = { width: viewport.width, height: viewport.height };
-  const tc = await page.getTextContent();
+  let tc;
+  try { tc = await page.getTextContent(); }
+  catch (e) { throw new Error('paso texto: ' + errText(e)); }
   const nativePage = pageFromItems(n, tc.items, size);
   const nativeChars = nativePage.blocks.map(b => b.text).join('').replace(/\s/g, '').length;
 
   if (mode === 'native') return nativePage;
 
   if (mode === 'ocr' || nativeChars < 40) {
-    const { canvas } = await renderCanvas(page);
+    let canvas;
+    try { ({ canvas } = await renderCanvas(page)); }
+    catch (e) { throw new Error('paso render: ' + errText(e)); }
     try {
-      const w = await getOCR(lang);
-      const r = await w.recognize(canvas);
+      let w;
+      try { w = await getOCR(lang); }
+      catch (e) { throw new Error('paso ocr-inicio: ' + errText(e)); }
+      let r;
+      try { r = await w.recognize(canvas); }
+      catch (e) { throw new Error('paso ocr: ' + errText(e)); }
       const ocrPage = pageFromOCR(n, r.data.text, r.data.confidence, size);
       if (ocrPage.blocks.length) return ocrPage;
     } finally { canvas.width = canvas.height = 0; }
@@ -159,6 +180,9 @@ async function convertPage(page, n, mode, lang) {
         nativePage.warnings.push('Región de imagen con texto añadida por OCR.');
       }
     }
+    return nativePage;
+  } catch (e) {
+    nativePage.warnings.push('OCR regional falló: ' + errText(e));
     return nativePage;
   } finally { canvas.width = canvas.height = 0; }
 }
@@ -229,13 +253,13 @@ $('run').onclick = async () => {
           $('status').textContent = `${f.name}: página ${n}/${doc.numPages}`;
           const page = await doc.getPage(n);
           try { job.pages.push(await convertPage(page, n, $('mode').value, $('lang').value)); }
-          catch (e) { job.pages.push(errorPage(n, e.message)); }
+          catch (e) { job.pages.push(errorPage(n, errText(e))); }
           finally { page.cleanup(); }
           await idb.put(job); // el trabajo sobrevive a un cierre
           $('progress').value = (fi + n / doc.numPages) / totalPagesAll;
         }
       } catch (e) {
-        job.pages.push(errorPage(1, e.message));
+        job.pages.push(errorPage(1, errText(e)));
       } finally { if (doc) await doc.destroy(); }
       const ir = { pages: job.pages, repeatedRemoved: 0 };
       ir.repeatedRemoved = stripRepeated(ir);
@@ -256,7 +280,7 @@ $('run').onclick = async () => {
     if (!cancelled && navigator.storage?.persist) await navigator.storage.persist();
     await refreshJobs();
   } catch (e) {
-    $('status').textContent = 'Error: ' + e.message;
+    $('status').textContent = 'Error: ' + errText(e);
   } finally {
     busy = false;
     if (ocrWorker) { try { await ocrWorker.terminate(); } catch { /* noop */ } ocrWorker = null; }
@@ -289,21 +313,24 @@ function zipStore(files) {
   const crc32 = bytes => { let c = 0xFFFFFFFF; for (const b of bytes) c = crcTable[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
   for (const f of files) {
     const name = enc.encode(f.name), data = enc.encode(f.data), crc = crc32(data);
+    // OJO: DataView escribe en big-endian si no se pasa `true`; el ZIP
+    // exige little-endian (v1.0.0 salió con los campos invertidos y el
+    // ZIP no abría: bug cazado en la primera prueba real, 1 dic 2026).
     const head = new DataView(new ArrayBuffer(30));
-    head.setUint32(0, 0x04034b50); head.setUint16(4, 20); head.setUint32(14, crc);
-    head.setUint32(18, data.length); head.setUint32(22, data.length); head.setUint16(26, name.length);
+    head.setUint32(0, 0x04034b50, true); head.setUint16(4, 20, true); head.setUint32(14, crc, true);
+    head.setUint32(18, data.length, true); head.setUint32(22, data.length, true); head.setUint16(26, name.length, true);
     chunks.push(new Uint8Array(head.buffer), name, data);
     const cen = new DataView(new ArrayBuffer(46));
-    cen.setUint32(0, 0x02014b50); cen.setUint16(4, 20); cen.setUint16(6, 20);
-    cen.setUint32(16, crc); cen.setUint32(20, data.length); cen.setUint32(24, data.length);
-    cen.setUint16(28, name.length); cen.setUint32(42, offset);
+    cen.setUint32(0, 0x02014b50, true); cen.setUint16(4, 20, true); cen.setUint16(6, 20, true);
+    cen.setUint32(16, crc, true); cen.setUint32(20, data.length, true); cen.setUint32(24, data.length, true);
+    cen.setUint16(28, name.length, true); cen.setUint32(42, offset, true);
     central.push(new Uint8Array(cen.buffer), name);
     offset += 30 + name.length + data.length;
   }
   const cenSize = central.reduce((s, c) => s + c.length, 0);
   const end = new DataView(new ArrayBuffer(22));
-  end.setUint32(0, 0x06054b50); end.setUint16(8, files.length); end.setUint16(10, files.length);
-  end.setUint32(12, cenSize); end.setUint32(16, offset);
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, cenSize, true); end.setUint32(16, offset, true);
   return new Blob([...chunks, ...central, new Uint8Array(end.buffer)], { type: 'application/zip' });
 }
 $('savezip').onclick = () => {

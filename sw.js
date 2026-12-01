@@ -1,7 +1,7 @@
 // Service worker de PDF2MD Ultra v1: precarga total y versionada.
 // Sin precarga no hay offline: todo lo que la app necesita para
 // convertir (motores e idiomas incluidos) entra en la instalación.
-const VERSION = 'pdf2md-v1.0.0';
+const VERSION = 'pdf2md-v1.0.1';
 const ASSETS = [
   './', './index.html', './app.js', './core.mjs', './manifest.json',
   './icon.svg', './apple-touch-icon.png', './icon-192.png', './icon-512.png',
